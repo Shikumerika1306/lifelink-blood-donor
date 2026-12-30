@@ -372,7 +372,7 @@ function AuthContent() {
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {role === 'donor'
-                    ? 'Step 1 of 2 — Fill your donor profile before verifying your email with Supabase.'
+                    ? 'Step 1 of 2 — Fill your donor profile before verifying your email with Clerk.'
                     : 'Fill patient & hospital details and attach the blood request form to submit immediately.'}
                 </p>
               </div>
@@ -850,7 +850,7 @@ function AuthContent() {
               Sign In as Blood Donor
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Continue securely with Email &amp; Password powered by Supabase.
+              Continue securely with Email OTP or Google Sign-In powered by Clerk.
             </p>
             <button
               type="button"
@@ -865,7 +865,7 @@ function AuthContent() {
 
         <p className="text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Secured by Supabase Authentication</span>
+          <span>Secured by Clerk Authentication</span>
         </p>
       </div>
     </div>

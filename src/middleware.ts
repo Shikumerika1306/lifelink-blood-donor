@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { updateSession } from '@/lib/supabase/middleware';
+import { clerkMiddleware } from '@clerk/nextjs/server';
+import { NextRequest, NextResponse, NextFetchEvent } from 'next/server';
 
 function applySecurityHeaders(response: NextResponse) {
   response.headers.set('X-Frame-Options', 'DENY');
@@ -14,12 +14,12 @@ function applySecurityHeaders(response: NextResponse) {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://maps.googleapis.com https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://www.gstatic.com",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com https://maps.googleapis.com https://translate.google.com https://translate.googleapis.com https://translate-pa.googleapis.com https://www.gstatic.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://www.gstatic.com https://translate.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: blob: https://images.unsplash.com https://api.dicebear.com https://*.supabase.co https://maps.gstatic.com https://maps.googleapis.com https://www.gstatic.com https://www.google.com https://translate.google.com",
-      "connect-src 'self' https://generativelanguage.googleapis.com https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://translate.googleapis.com https://translate-pa.googleapis.com",
-      "frame-src 'self' https://challenges.cloudflare.com https://*.supabase.co https://translate.google.com",
+      "img-src 'self' data: blob: https://images.unsplash.com https://api.dicebear.com https://img.clerk.com https://*.clerk.com https://*.supabase.co https://maps.gstatic.com https://maps.googleapis.com https://www.gstatic.com https://www.google.com https://translate.google.com",
+      "connect-src 'self' https://generativelanguage.googleapis.com https://*.clerk.accounts.dev https://*.clerk.com https://clerk-telemetry.com https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://translate.googleapis.com https://translate-pa.googleapis.com",
+      "frame-src 'self' https://challenges.cloudflare.com https://*.clerk.accounts.dev https://*.clerk.com https://*.supabase.co https://translate.google.com",
       "worker-src 'self' blob:",
       "frame-ancestors 'none'",
     ].join('; ')
@@ -27,26 +27,35 @@ function applySecurityHeaders(response: NextResponse) {
   return response;
 }
 
-export async function middleware(request: NextRequest) {
+const handleClerk = clerkMiddleware(async (auth, request) => {
   const { pathname } = request.nextUrl;
-  const { response, user } = await updateSession(request);
+  const response = applySecurityHeaders(NextResponse.next());
 
   // Exemption: Patient / Recipient blood request pages allow direct access
   if (pathname.startsWith('/recipient')) {
-    return applySecurityHeaders(response);
+    return response;
   }
 
   const isProtectedRoute =
     pathname.startsWith('/admin') || pathname.startsWith('/donor');
 
-  if (isProtectedRoute && !user) {
-    const signInUrl = request.nextUrl.clone();
-    signInUrl.pathname = '/sign-in';
-    signInUrl.searchParams.set('redirect', pathname);
-    return applySecurityHeaders(NextResponse.redirect(signInUrl));
+  if (isProtectedRoute) {
+    await auth.protect();
   }
 
-  return applySecurityHeaders(response);
+  return response;
+});
+
+export default function middleware(request: NextRequest, event: NextFetchEvent) {
+  const hasClerkKeys = Boolean(
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
+  );
+
+  if (!hasClerkKeys) {
+    return applySecurityHeaders(NextResponse.next());
+  }
+
+  return handleClerk(request, event);
 }
 
 export const config = {

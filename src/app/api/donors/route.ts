@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth, currentUser } from '@clerk/nextjs/server';
 import { db } from '@/lib/db';
 import { BloodGroup, DonorAvailability } from '@/lib/types';
 import { createClient } from '@/lib/supabase/server';
-import { getSession, SESSION_COOKIE } from '@/lib/session';
 import { ALL_BLOOD_GROUPS } from '@/lib/compatibility';
 
 export async function GET(request: NextRequest) {
@@ -15,18 +15,7 @@ export async function GET(request: NextRequest) {
     const verifiedOnly = searchParams.get('verifiedOnly') === 'true';
     const searchQuery = searchParams.get('q') || undefined;
 
-    let isAuthenticated = false;
-    try {
-      const supabase = await createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (user) isAuthenticated = true;
-    } catch {
-      const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
-      const session = sessionCookie ? getSession(sessionCookie) : null;
-      isAuthenticated = Boolean(session && session.userId);
-    }
+    const { isAuthenticated } = await auth();
 
     const sanitizeDonor = (d: any) => {
       if (isAuthenticated) return { ...d, isContactMasked: false };
@@ -106,34 +95,16 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { isAuthenticated, userId } = await auth();
 
-    if (!user) {
+    if (!isAuthenticated || !userId) {
       return NextResponse.json(
         { success: false, error: 'Authentication required. Please sign in.' },
         { status: 401 }
       );
     }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (profile && profile.role !== 'donor' && profile.role !== 'admin') {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Unauthorized. Only donor or admin accounts can perform this action.',
-        },
-        { status: 403 }
-      );
-    }
-
+    const clerkUser = await currentUser();
     const body = await request.json();
 
     if (!body.name || typeof body.name !== 'string') {
@@ -151,12 +122,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'City is required.' }, { status: 400 });
     }
 
+    const supabase = await createClient();
     const { data: inserted, error: insertError } = await supabase
       .from('donors')
       .insert({
-        user_id: user.id,
+        clerk_user_id: userId,
         name: body.name,
-        email: body.email || user.email || '',
+        email: body.email || clerkUser?.primaryEmailAddress?.emailAddress || '',
         phone: body.phone || '',
         blood_group: body.blood_group,
         date_of_birth: body.date_of_birth || null,

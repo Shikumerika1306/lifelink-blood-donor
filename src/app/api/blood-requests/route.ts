@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { auth, currentUser } from '@clerk/nextjs/server';
 import { db } from '@/lib/db';
 import { BloodGroup, RequestStatus } from '@/lib/types';
 import { createClient } from '@/lib/supabase/server';
@@ -141,10 +142,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { isAuthenticated, userId } = await auth();
+    const clerkUser = isAuthenticated ? await currentUser() : null;
 
     if (is_emergency_sos) {
       const rateCheck = checkRateLimit(`sos_${ip}`, 3, 10 * 60 * 1000);
@@ -177,7 +176,7 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-    } else if (!user) {
+    } else if (!isAuthenticated || !userId) {
       return NextResponse.json(
         {
           success: false,
@@ -188,11 +187,16 @@ export async function POST(request: NextRequest) {
     }
 
     let persistedReq: any = null;
+    const supabase = await createClient();
     const { data: inserted, error: insertError } = await supabase
       .from('blood_requests')
       .insert({
-        requester_id: user?.id ?? null,
-        requester_name: requester_name || user?.email || patient_name.trim(),
+        clerk_user_id: userId ?? null,
+        requester_name:
+          requester_name ||
+          clerkUser?.fullName ||
+          clerkUser?.primaryEmailAddress?.emailAddress ||
+          patient_name.trim(),
         requester_phone: phone,
         patient_name: patient_name.trim(),
         blood_group,

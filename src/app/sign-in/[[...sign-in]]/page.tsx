@@ -1,6 +1,6 @@
+import { SignIn } from '@clerk/nextjs';
 import { Suspense } from 'react';
 import Link from 'next/link';
-import { SupabaseAuthCard } from '@/components/auth/SupabaseAuthCard';
 
 export default function SignInPage() {
   return (
@@ -17,11 +17,14 @@ export default function SignInPage() {
           Sign In to Life<span className="text-[#BB2B29]">Link</span>
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Donor Portal — Powered by Supabase Auth
+          Donor Portal — Email Verification &amp; Google Sign-In
         </p>
       </div>
       <Suspense fallback={<div className="text-xs text-slate-400">Loading sign in...</div>}>
-        <SupabaseAuthCard mode="sign-in" defaultRedirectUrl="/donor/dashboard" />
+        <SignIn
+          fallbackRedirectUrl="/donor/dashboard"
+          signUpUrl="/auth?mode=register&role=donor"
+        />
       </Suspense>
     </div>
   );
