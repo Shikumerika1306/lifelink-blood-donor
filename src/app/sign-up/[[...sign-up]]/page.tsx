@@ -1,6 +1,6 @@
-import { SignUp } from '@clerk/nextjs';
 import { Suspense } from 'react';
 import Link from 'next/link';
+import { SupabaseAuthCard } from '@/components/auth/SupabaseAuthCard';
 
 export default function SignUpPage() {
   return (
@@ -17,14 +17,11 @@ export default function SignUpPage() {
           Verify Your Donor Account
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Step 2 of 2 — Complete Email OTP or Google Sign-Up below
+          Step 2 of 2 — Complete Email or Google Sign-Up below
         </p>
       </div>
       <Suspense fallback={<div className="text-xs text-slate-400">Loading sign up...</div>}>
-        <SignUp
-          fallbackRedirectUrl="/donor/dashboard"
-          signInUrl="/sign-in"
-        />
+        <SupabaseAuthCard mode="sign-up" defaultRedirectUrl="/donor/dashboard" />
       </Suspense>
     </div>
   );

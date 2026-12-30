@@ -3,7 +3,6 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { UserButton } from '@clerk/nextjs';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useNotifications } from '@/context/NotificationContext';
@@ -260,7 +259,14 @@ export const Navbar: React.FC = () => {
                       <span className="text-[9px] text-[#BB2B29] dark:text-slate-400 capitalize font-bold">{currentUser.role}</span>
                     </div>
                   </Link>
-                  <UserButton />
+                  <button
+                    type="button"
+                    onClick={logout}
+                    title="Sign out"
+                    className="p-2 rounded-full border border-[#530404]/20 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-red-50 hover:text-[#BB2B29] dark:hover:bg-slate-800 transition"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
                 </div>
               )}
 

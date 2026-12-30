@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SignIn, SignUp, useUser } from '@clerk/nextjs';
 import {
   Droplet,
   Heart,
@@ -25,7 +24,6 @@ import { ALL_INDIA_STATES, getCitiesForState } from '@/lib/indiaLocations';
 import { BloodGroup, UrgencyLevel } from '@/lib/types';
 import { db } from '@/lib/db';
 
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const PENDING_PROFILE_KEY = 'lifelink_pending_profile';
 const PENDING_ROLE_KEY = 'lifelink_pending_role';
 const URGENCY_LEVELS: UrgencyLevel[] = ['Normal', 'Urgent', 'Critical'];
@@ -62,45 +60,6 @@ const inputCls = (hasError?: boolean) =>
       ? 'border-red-500 ring-1 ring-red-400'
       : 'border-[#530404]/20 dark:border-slate-700'
   } bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#BB2B29]`;
-
-function ClerkAuthWidget({
-  mode,
-  role,
-  redirectUrl,
-}: {
-  mode: 'login' | 'register';
-  role: 'donor' | 'recipient';
-  redirectUrl: string;
-}) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const { isSignedIn, isLoaded } = useUser();
-
-  useEffect(() => {
-    if (isLoaded && isSignedIn) {
-      const redirect = searchParams.get('redirect');
-      if (redirect && redirect.startsWith('/')) {
-        router.replace(redirect);
-      } else {
-        router.replace(role === 'donor' ? '/donor/dashboard' : '/recipient/dashboard');
-      }
-    }
-  }, [isLoaded, isSignedIn, role, router, searchParams]);
-
-  return mode === 'login' ? (
-    <SignIn
-      routing="hash"
-      fallbackRedirectUrl={redirectUrl}
-      signUpUrl="/auth?mode=register"
-    />
-  ) : (
-    <SignUp
-      routing="hash"
-      fallbackRedirectUrl={redirectUrl}
-      signInUrl="/auth?mode=login"
-    />
-  );
-}
 
 function AuthContent() {
   const router = useRouter();
@@ -413,7 +372,7 @@ function AuthContent() {
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {role === 'donor'
-                    ? 'Step 1 of 2 — Fill your donor profile before verifying your email with Clerk.'
+                    ? 'Step 1 of 2 — Fill your donor profile before verifying your email with Supabase.'
                     : 'Fill patient & hospital details and attach the blood request form to submit immediately.'}
                 </p>
               </div>
@@ -876,7 +835,7 @@ function AuthContent() {
             >
               <span>
                 {role === 'donor'
-                  ? 'Continue to Email Verification (Clerk)'
+                  ? 'Continue to Email Verification'
                   : 'Submit Blood Request'}
               </span>
               <ArrowRight className="w-4 h-4" />
@@ -891,7 +850,7 @@ function AuthContent() {
               Sign In as Blood Donor
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Continue securely with Email OTP or Google Sign-In powered by Clerk.
+              Continue securely with Email or Google Sign-In powered by Supabase.
             </p>
             <button
               type="button"
@@ -906,7 +865,7 @@ function AuthContent() {
 
         <p className="text-center text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-          <span>Secured by Clerk Authentication</span>
+          <span>Secured by Supabase Authentication</span>
         </p>
       </div>
     </div>

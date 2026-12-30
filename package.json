@@ -12,9 +12,10 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.15.0",
     "@google/genai": "^2.24.0",
     "@prisma/client": "^6.19.3",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.121.0",
     "animejs": "^5.0.0",
     "autoprefixer": "^10.5.4",
     "canvas-confetti": "^1.9.4",

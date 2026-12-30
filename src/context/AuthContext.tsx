@@ -1,7 +1,8 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { useUser, useClerk } from '@clerk/nextjs';
+import { User as SupabaseUser } from '@supabase/supabase-js';
+import { createClient } from '@/lib/supabase/client';
 import { User, Donor, UserRole } from '@/lib/types';
 import { db } from '@/lib/db';
 
@@ -33,31 +34,32 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const PENDING_ROLE_KEY = 'lifelink_pending_role';
 const PENDING_PROFILE_KEY = 'lifelink_pending_profile';
-const HAS_CLERK_KEY = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+const HAS_SUPABASE_ENV = Boolean(
+  process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+);
 
-function ClerkSync({
+function SupabaseSync({
   onSync,
   onRegisterSignOut,
 }: {
   onSync: (user: User | null, donor: Donor | null, loading: boolean) => void;
   onRegisterSignOut: (fn: () => void) => void;
 }) {
-  const { user: clerkUser, isLoaded, isSignedIn } = useUser();
-  const clerk = useClerk();
-
   useEffect(() => {
+    const supabase = createClient();
+
     onRegisterSignOut(() => {
-      clerk.signOut({ redirectUrl: '/' }).catch(() => {});
+      supabase.auth.signOut().catch(() => {});
     });
-  }, [clerk, onRegisterSignOut]);
 
-  useEffect(() => {
-    if (!isLoaded) {
-      onSync(null, null, true);
-      return;
-    }
+    const syncUser = async (authUser: SupabaseUser | null) => {
+      if (!authUser) {
+        onSync(null, null, false);
+        return;
+      }
 
-    if (isSignedIn && clerkUser) {
       const storedRole =
         typeof window !== 'undefined'
           ? (localStorage.getItem(PENDING_ROLE_KEY) as UserRole | null)
@@ -71,45 +73,80 @@ function ClerkSync({
         } catch {}
       }
 
-      const metaRole =
-        (clerkUser.publicMetadata?.role as UserRole | undefined) ||
-        (clerkUser.unsafeMetadata?.role as UserRole | undefined);
+      // Fetch existing profile from Supabase
+      const { data: existingProfile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authUser.id)
+        .maybeSingle();
 
       const resolvedRole: UserRole =
-        metaRole || (pendingProfile?.role as UserRole | undefined) || storedRole || 'recipient';
-      const email = clerkUser.primaryEmailAddress?.emailAddress || '';
+        (existingProfile?.role as UserRole | undefined) ||
+        (pendingProfile?.role as UserRole | undefined) ||
+        storedRole ||
+        'recipient';
+
+      const email = authUser.email || existingProfile?.email || '';
       const phone =
-        pendingProfile?.phone || clerkUser.primaryPhoneNumber?.phoneNumber || '';
+        pendingProfile?.phone ||
+        existingProfile?.phone ||
+        authUser.phone ||
+        (authUser.user_metadata?.phone as string) ||
+        '';
       const fullName =
         pendingProfile?.full_name ||
-        clerkUser.fullName ||
-        [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ') ||
+        existingProfile?.name ||
+        (authUser.user_metadata?.full_name as string) ||
+        (authUser.user_metadata?.name as string) ||
         email.split('@')[0] ||
         'LifeLink User';
 
+      // Ensure profile row in Supabase reflects resolved role/name/phone
+      const { data: upsertedProfile } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            id: authUser.id,
+            name: fullName,
+            email,
+            phone,
+            role: resolvedRole,
+            profile_image:
+              (authUser.user_metadata?.avatar_url as string) ||
+              existingProfile?.profile_image ||
+              null,
+            verification_status: authUser.email_confirmed_at ? 'Verified' : 'Unverified',
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'id' }
+        )
+        .select('*')
+        .maybeSingle();
+
       const userObj: User = {
-        id: clerkUser.id,
-        name: fullName,
+        id: authUser.id,
+        name: upsertedProfile?.name || fullName,
         email,
-        phone,
-        role: resolvedRole,
-        profile_image: clerkUser.imageUrl,
-        verification_status: 'Verified',
-        created_at: clerkUser.createdAt
-          ? new Date(clerkUser.createdAt).toISOString()
-          : new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        phone: upsertedProfile?.phone || phone,
+        role: (upsertedProfile?.role as UserRole) || resolvedRole,
+        profile_image: upsertedProfile?.profile_image || undefined,
+        verification_status: upsertedProfile?.verification_status || 'Verified',
+        created_at: upsertedProfile?.created_at || authUser.created_at || new Date().toISOString(),
+        updated_at: upsertedProfile?.updated_at || new Date().toISOString(),
       };
 
-      const existingDonor =
-        db.getDonorByUserId(clerkUser.id) ||
-        (email ? db.getDonors().find((d) => d.email?.toLowerCase() === email.toLowerCase()) : undefined);
+      // Look up donor profile in Supabase first, then local fallback
+      const { data: supaDonor } = await supabase
+        .from('donors')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .maybeSingle();
 
-      let resolvedDonor: Donor | null = existingDonor || null;
+      let resolvedDonor: Donor | null = (supaDonor as Donor | null) || null;
 
       if (!resolvedDonor && resolvedRole === 'donor') {
-        resolvedDonor = db.createDonor({
-          user_id: clerkUser.id,
+        const donorPayload = {
+          user_id: authUser.id,
           name: fullName,
           email,
           phone,
@@ -129,7 +166,23 @@ function ClerkSync({
             : 'Verified voluntary blood donor ready to help in emergencies.',
           latitude: 28.6139,
           longitude: 77.209,
-        });
+        };
+
+        const { data: insertedDonor } = await supabase
+          .from('donors')
+          .insert(donorPayload)
+          .select('*')
+          .maybeSingle();
+
+        resolvedDonor =
+          (insertedDonor as Donor | null) ||
+          db.createDonor({
+            ...donorPayload,
+            blood_group: donorPayload.blood_group,
+            availability: donorPayload.availability,
+            verification_status: 'Verified',
+            visibility: 'Public',
+          });
       }
 
       if (
@@ -138,14 +191,13 @@ function ClerkSync({
         pendingProfile?.hospital &&
         typeof window !== 'undefined'
       ) {
-        const syncKey = `lifelink_req_synced_${clerkUser.id}_${pendingProfile.patient_name}_${pendingProfile.required_date || ''}`;
+        const syncKey = `lifelink_req_synced_${authUser.id}_${pendingProfile.patient_name}_${pendingProfile.required_date || ''}`;
         if (!localStorage.getItem(syncKey)) {
           try {
-            db.createBloodRequest({
-              requester_id: clerkUser.id,
+            await supabase.from('blood_requests').insert({
+              requester_id: authUser.id,
               requester_name: fullName,
               requester_phone: phone,
-              requester_role: 'recipient',
               patient_name: pendingProfile.patient_name,
               blood_group: pendingProfile.blood_group || 'O+',
               quantity_units: pendingProfile.quantity_units || 1,
@@ -159,8 +211,8 @@ function ClerkSync({
               urgency: pendingProfile.urgency || 'Urgent',
               contact_number: phone,
               notes: pendingProfile.notes || '',
-              prescription_file_name: pendingProfile.prescription_file_name || undefined,
-              prescription_file_url: pendingProfile.prescription_file_url || undefined,
+              prescription_file_name: pendingProfile.prescription_file_name || null,
+              prescription_file_url: pendingProfile.prescription_file_url || null,
               is_emergency_sos: pendingProfile.urgency === 'Critical',
             });
             localStorage.setItem(syncKey, '1');
@@ -169,10 +221,22 @@ function ClerkSync({
       }
 
       onSync(userObj, resolvedDonor, false);
-    } else {
-      onSync(null, null, false);
-    }
-  }, [isLoaded, isSignedIn, clerkUser, onSync]);
+    };
+
+    supabase.auth.getUser().then(({ data }) => {
+      syncUser(data.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      syncUser(session?.user ?? null);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [onSync, onRegisterSignOut]);
 
   return null;
 }
@@ -180,7 +244,7 @@ function ClerkSync({
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentDonor, setCurrentDonor] = useState<Donor | null>(null);
-  const [isLoading, setIsLoading] = useState(HAS_CLERK_KEY);
+  const [isLoading, setIsLoading] = useState(HAS_SUPABASE_ENV);
   const [signOutFn, setSignOutFn] = useState<(() => void) | null>(null);
 
   const handleSync = React.useCallback((user: User | null, donor: Donor | null, loading: boolean) => {
@@ -282,8 +346,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         refreshUserData,
       }}
     >
-      {HAS_CLERK_KEY && (
-        <ClerkSync onSync={handleSync} onRegisterSignOut={handleRegisterSignOut} />
+      {HAS_SUPABASE_ENV && (
+        <SupabaseSync onSync={handleSync} onRegisterSignOut={handleRegisterSignOut} />
       )}
       {children}
     </AuthContext.Provider>

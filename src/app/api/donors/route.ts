@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { BloodGroup, DonorAvailability } from '@/lib/types';
-import { prisma } from '@/lib/prismaClient';
+import { createClient } from '@/lib/supabase/server';
 import { getSession, SESSION_COOKIE } from '@/lib/session';
 import { ALL_BLOOD_GROUPS } from '@/lib/compatibility';
 
@@ -15,15 +15,25 @@ export async function GET(request: NextRequest) {
     const verifiedOnly = searchParams.get('verifiedOnly') === 'true';
     const searchQuery = searchParams.get('q') || undefined;
 
-    const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
-    const session = sessionCookie ? getSession(sessionCookie) : null;
-    const isAuthenticated = Boolean(session && session.userId);
+    let isAuthenticated = false;
+    try {
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) isAuthenticated = true;
+    } catch {
+      const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
+      const session = sessionCookie ? getSession(sessionCookie) : null;
+      isAuthenticated = Boolean(session && session.userId);
+    }
 
     const sanitizeDonor = (d: any) => {
       if (isAuthenticated) return { ...d, isContactMasked: false };
       const rawPhone = d.phone || '';
       const cleanPhone = String(rawPhone).trim();
-      const maskedPhone = cleanPhone.length > 4 ? `+91 ••••• ••${cleanPhone.slice(-4)}` : '+91 ••••• •••••';
+      const maskedPhone =
+        cleanPhone.length > 4 ? `+91 ••••• ••${cleanPhone.slice(-4)}` : '+91 ••••• •••••';
       let maskedEmail = '';
       if (d.email && String(d.email).includes('@')) {
         const [u, dom] = String(d.email).split('@');
@@ -39,42 +49,41 @@ export async function GET(request: NextRequest) {
       };
     };
 
-    // Try fetching from Prisma DB
     try {
-      const where: any = {
-        visibility: { not: 'Private' },
-      };
+      const supabase = await createClient();
+      let query = supabase
+        .from('donors')
+        .select('*')
+        .neq('visibility', 'Private')
+        .order('rating', { ascending: false });
+
       if (bloodGroup && bloodGroup !== ('All' as any)) {
-        where.blood_group = bloodGroup;
+        query = query.eq('blood_group', bloodGroup);
       }
       if (city) {
-        where.city = { contains: city };
+        query = query.ilike('city', `%${city}%`);
       }
       if (availability) {
-        where.availability = availability;
+        query = query.eq('availability', availability);
       }
       if (verifiedOnly) {
-        where.verification_status = 'Verified';
+        query = query.eq('verification_status', 'Verified');
       }
 
-      const dbDonors = await prisma.donor.findMany({
-        where,
-        orderBy: { rating: 'desc' },
-      });
+      const { data: dbDonors, error } = await query;
 
-      if (dbDonors && dbDonors.length > 0) {
+      if (!error && dbDonors && dbDonors.length > 0) {
         return NextResponse.json({
           success: true,
           count: dbDonors.length,
           data: dbDonors.map(sanitizeDonor),
-          source: 'prisma_database',
+          source: 'supabase_database',
         });
       }
     } catch (dbErr) {
-      console.warn('Prisma donor query skipped, using memory store:', dbErr);
+      console.warn('Supabase donor query skipped, using memory store:', dbErr);
     }
 
-    // Fallback to in-memory state
     const donors = db.getDonors({
       bloodGroup: bloodGroup && bloodGroup !== ('All' as any) ? bloodGroup : undefined,
       includeCompatible,
@@ -97,24 +106,30 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    // Role check: Only authenticated donor or admin can create/modify donor profile
-    const sessionCookie = request.cookies.get(SESSION_COOKIE)?.value;
-    if (!sessionCookie) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Authentication required. Please sign in.' },
         { status: 401 }
       );
     }
 
-    const session = getSession(sessionCookie);
-    if (!session) {
-      return NextResponse.json({ success: false, error: 'Session expired.' }, { status: 401 });
-    }
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .maybeSingle();
 
-    const user = await prisma.user.findUnique({ where: { id: session.userId } });
-    if (!user || (user.role !== 'donor' && user.role !== 'admin')) {
+    if (profile && profile.role !== 'donor' && profile.role !== 'admin') {
       return NextResponse.json(
-        { success: false, error: 'Unauthorized. Only donor or admin accounts can perform this action.' },
+        {
+          success: false,
+          error: 'Unauthorized. Only donor or admin accounts can perform this action.',
+        },
         { status: 403 }
       );
     }
@@ -126,52 +141,45 @@ export async function POST(request: NextRequest) {
     }
 
     if (!body.blood_group || !ALL_BLOOD_GROUPS.includes(body.blood_group)) {
-      return NextResponse.json({ success: false, error: 'Valid blood group is required.' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: 'Valid blood group is required.' },
+        { status: 400 }
+      );
     }
 
     if (!body.city || typeof body.city !== 'string') {
       return NextResponse.json({ success: false, error: 'City is required.' }, { status: 400 });
     }
 
-    const created = db.createDonor({
-      ...body,
-      user_id: user.id,
-    });
+    const { data: inserted, error: insertError } = await supabase
+      .from('donors')
+      .insert({
+        user_id: user.id,
+        name: body.name,
+        email: body.email || user.email || '',
+        phone: body.phone || '',
+        blood_group: body.blood_group,
+        date_of_birth: body.date_of_birth || null,
+        gender: body.gender || 'Prefer not to say',
+        city: body.city,
+        area: body.area || '',
+        pin_code: body.pin_code || '',
+        latitude: body.latitude || null,
+        longitude: body.longitude || null,
+        availability: body.availability || 'Available',
+        verification_status: body.verification_status || 'Unverified',
+        visibility: body.visibility || 'Public',
+        emergency_ready: body.emergency_ready ?? true,
+        bio: body.bio || null,
+      })
+      .select('*')
+      .single();
 
-    // Also persist into Prisma database asynchronously
-    try {
-      await prisma.donor.upsert({
-        where: { id: created.id },
-        update: {},
-        create: {
-          id: created.id,
-          user_id: created.user_id,
-          name: created.name,
-          email: created.email || '',
-          phone: created.phone || '',
-          blood_group: created.blood_group,
-          city: created.city,
-          area: created.area,
-          pin_code: created.pin_code,
-          latitude: created.latitude || null,
-          longitude: created.longitude || null,
-          availability: created.availability,
-          total_donations: created.total_donations,
-          verification_status: created.verification_status,
-          rating: created.rating,
-          badge_title: created.badge_title || null,
-          bio: created.bio || null,
-          emergency_ready: created.emergency_ready,
-          response_rate_percent: created.response_rate_percent,
-          avg_response_time: created.avg_response_time,
-          updated_at: created.updated_at,
-        },
-      });
-    } catch (prismaErr) {
-      console.warn('Prisma donor persistence note:', prismaErr);
+    if (insertError) {
+      return NextResponse.json({ success: false, error: insertError.message }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true, data: created }, { status: 201 });
+    return NextResponse.json({ success: true, data: inserted }, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ success: false, error: error.message }, { status: 400 });
   }
