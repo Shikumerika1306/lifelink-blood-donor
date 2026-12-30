@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 
 export type Language = 'en' | 'hi' | 'mr' | 'ta' | 'bn' | 'te';
 
@@ -305,13 +306,28 @@ const STORAGE_LANG_KEY = 'lifelink_language';
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<Language>('en');
+  const pathname = usePathname();
+
+  const triggerGoogleTranslate = (lang: Language) => {
+    if (typeof document === 'undefined' || lang === 'en') return false;
+    const select = document.querySelector('.goog-te-combo') as HTMLSelectElement | null;
+    if (select) {
+      select.value = lang;
+      select.dispatchEvent(new Event('change'));
+      return true;
+    }
+    return false;
+  };
 
   useEffect(() => {
     // 1. Restore saved language
+    let activeLang: Language = 'en';
     try {
       const saved = localStorage.getItem(STORAGE_LANG_KEY) as Language | null;
       if (saved && TRANSLATIONS[saved]) {
+        activeLang = saved;
         setLanguageState(saved);
+        document.documentElement.lang = saved;
         if (saved !== 'en') {
           setGoogleTransCookie(saved);
         }
@@ -333,6 +349,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
               },
               'google_translate_element'
             );
+            if (activeLang !== 'en') {
+              setTimeout(() => triggerGoogleTranslate(activeLang), 250);
+            }
           }
         } catch (err) {
           console.warn('Google translate init error', err);
@@ -347,21 +366,30 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Re-apply full-page translation whenever client-side route changes
+  useEffect(() => {
+    if (language === 'en') return;
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (triggerGoogleTranslate(language) || attempts >= 8) {
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+  }, [pathname, language]);
+
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     try {
       localStorage.setItem(STORAGE_LANG_KEY, lang);
+      document.documentElement.lang = lang;
       setGoogleTransCookie(lang);
 
-      // Trigger translate combo if present
-      const select = document.querySelector('.goog-te-combo') as HTMLSelectElement | null;
-      if (select) {
-        select.value = lang;
-        select.dispatchEvent(new Event('change'));
-      }
+      const triggered = triggerGoogleTranslate(lang);
 
-      // If switching back to English or combo not mounted, a reload cleanly resets the DOM
-      if (lang === 'en' || !select) {
+      // If switching back to English or combo not mounted yet, reload to apply cleanly
+      if (lang === 'en' || !triggered) {
         window.location.reload();
       }
     } catch (e) {

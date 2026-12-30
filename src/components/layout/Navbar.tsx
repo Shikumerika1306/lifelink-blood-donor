@@ -363,7 +363,7 @@ export const Navbar: React.FC = () => {
                   value={language}
                   aria-label="Select Language"
                   onChange={(e) => setLanguage(e.target.value as any)}
-                  className="appearance-none bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold pl-7 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-medical-red cursor-pointer"
+                  className="notranslate appearance-none bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold pl-7 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-medical-red cursor-pointer"
                   title="Change Language / भाषा बदलें"
                 >
                   {LANGUAGE_OPTIONS.map((opt) => (
