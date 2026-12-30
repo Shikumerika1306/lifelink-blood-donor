@@ -7,6 +7,7 @@ import { BloodRequest, Donor, DonorRequest, RequestStatus } from '@/lib/types';
 import { BloodGroupBadge } from '@/components/blood/BloodGroupBadge';
 import { AnonymousChatBox } from '@/components/chat/AnonymousChatBox';
 import { DonorLiveTrackingMap } from '@/components/tracking/DonorLiveTrackingMap';
+import { TrackDonorPopupModal } from '@/components/tracking/TrackDonorPopupModal';
 import { db } from '@/lib/db';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -38,6 +39,7 @@ export default function RequestDetailsPage({ params }: { params: Promise<{ id: s
 
   const [request, setRequest] = useState<BloodRequest | null>(null);
   const [donorResponses, setDonorResponses] = useState<DonorRequest[]>([]);
+  const [showTrackPopup, setShowTrackPopup] = useState(false);
 
   const refreshData = () => {
     const foundReq = db.getBloodRequestById(requestId);
@@ -57,6 +59,20 @@ export default function RequestDetailsPage({ params }: { params: Promise<{ id: s
     const interval = setInterval(refreshData, 8000);
     return () => clearInterval(interval);
   }, [requestId]);
+
+  useEffect(() => {
+    if (!request) return;
+    const accepted =
+      request.status === 'Donor Accepted' ||
+      request.status === 'In Progress' ||
+      Boolean(request.accepted_donors_count && request.accepted_donors_count > 0);
+    if (!accepted || typeof window === 'undefined') return;
+    const seenKey = `lifelink_track_detail_seen_${request.id}_${request.accepted_donors_count || 1}`;
+    if (!sessionStorage.getItem(seenKey)) {
+      sessionStorage.setItem(seenKey, '1');
+      setShowTrackPopup(true);
+    }
+  }, [request]);
 
   if (!request) {
     return (
@@ -166,6 +182,17 @@ export default function RequestDetailsPage({ params }: { params: Promise<{ id: s
 
           {/* Quick Actions */}
           <div className="flex flex-wrap gap-2">
+            {isDonorAcceptedOrInProgress && (
+              <button
+                type="button"
+                onClick={() => setShowTrackPopup(true)}
+                className="px-4 py-2 rounded-xl bg-[#BB2B29] hover:bg-[#9E2220] text-white font-bold text-xs shadow transition flex items-center space-x-1.5"
+              >
+                <MapPin className="w-4 h-4" />
+                <span>Track the donor</span>
+              </button>
+            )}
+
             {request.status !== 'Fulfilled' && request.status !== 'Cancelled' && (
               <button
                 onClick={() => handleUpdateStatus('Fulfilled')}
@@ -347,11 +374,30 @@ export default function RequestDetailsPage({ params }: { params: Promise<{ id: s
           donorName={activeDonor?.name || acceptedDonorResponse?.donor_name || 'Amina Al-Mansoor'}
           donorBloodGroup={activeDonor?.blood_group || request.blood_group}
           donorPhone={activeDonor?.phone || '+91 98765 43210'}
+          donorEmail={activeDonor?.email}
+          donorCity={activeDonor?.city}
+          donorArea={activeDonor?.area}
           hospitalName={request.hospital}
           hospitalCity={request.city}
           initialEta={acceptedDonorResponse?.eta || '20-30 mins'}
         />
       )}
+
+      <TrackDonorPopupModal
+        isOpen={showTrackPopup && isDonorAcceptedOrInProgress}
+        onClose={() => setShowTrackPopup(false)}
+        requestId={request.id}
+        patientName={request.patient_name}
+        hospitalName={request.hospital}
+        hospitalCity={request.city}
+        donorName={activeDonor?.name || acceptedDonorResponse?.donor_name || 'Amina Al-Mansoor'}
+        donorBloodGroup={activeDonor?.blood_group || request.blood_group}
+        donorPhone={activeDonor?.phone || '+91 98765 43210'}
+        donorEmail={activeDonor?.email}
+        donorCity={activeDonor?.city}
+        donorArea={activeDonor?.area}
+        eta={acceptedDonorResponse?.eta || '20-30 mins'}
+      />
 
       {/* Anonymous Coordination Chat Box */}
       <AnonymousChatBox

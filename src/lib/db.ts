@@ -442,8 +442,8 @@ class DatabaseEngine {
         this.addNotification({
           user_id: bloodReq.requester_id,
           type: 'request_accepted',
-          title: `Donor Accepted Your Request!`,
-          message: `${donor?.name || 'A verified donor'} (${donor?.blood_group}) accepted your request for ${bloodReq.hospital}. ETA: ${details?.eta || 'Within 1 hour'}.`,
+          title: `Track the donor — Request Accepted!`,
+          message: `${donor?.name || 'A verified donor'} (${donor?.blood_group}) accepted your request for ${bloodReq.hospital}. ETA: ${details?.eta || 'Within 1 hour'}. Open Track the donor to view live location & contact details.`,
           related_id: bloodReq.id,
           urgency: 'Urgent',
         });

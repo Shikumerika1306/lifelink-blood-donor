@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { db } from '@/lib/db';
 import { Donor, BloodRequest, DonorAvailability } from '@/lib/types';
 import { BloodGroupBadge } from '@/components/blood/BloodGroupBadge';
+import { RequestFormAttachment } from '@/components/blood/RequestFormAttachment';
 import { PushNotificationPrompt } from '@/components/notifications/PushNotificationPrompt';
 import {
   Heart,
@@ -297,6 +298,11 @@ export default function DonorDashboard() {
                           "{req.notes}"
                         </p>
                       )}
+                      <RequestFormAttachment
+                        fileName={req.prescription_file_name}
+                        fileUrl={req.prescription_file_url}
+                        patientName={req.patient_name}
+                      />
                     </div>
 
                     <div className="flex items-center space-x-2">

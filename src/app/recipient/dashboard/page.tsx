@@ -7,6 +7,7 @@ import { db } from '@/lib/db';
 import { BloodRequest, Donor } from '@/lib/types';
 import { BloodGroupBadge } from '@/components/blood/BloodGroupBadge';
 import { DonorCard } from '@/components/donors/DonorCard';
+import { TrackDonorPopupModal } from '@/components/tracking/TrackDonorPopupModal';
 import {
   Heart,
   Droplet,
@@ -36,6 +37,11 @@ export default function RecipientDashboard() {
   const [deleteConfirmationText, setDeleteConfirmationText] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [fulfillingId, setFulfillingId] = useState<string | null>(null);
+  const [trackingModalReq, setTrackingModalReq] = useState<{
+    request: BloodRequest;
+    donor: Donor | null;
+    eta?: string;
+  } | null>(null);
 
   const handleMarkFulfilled = (requestId: string) => {
     setFulfillingId(requestId);
@@ -78,9 +84,41 @@ export default function RecipientDashboard() {
     }
   };
 
+  const getAcceptedDonorInfo = (reqId: string) => {
+    const donorReqs = ((db as any).state?.donorRequests || []) as any[];
+    const accepted = donorReqs.find(
+      (dr) => dr.blood_request_id === reqId && dr.status === 'Accepted'
+    );
+    const donor = accepted ? db.getDonorById(accepted.donor_id) || null : null;
+    return { accepted, donor };
+  };
+
   useEffect(() => {
     refreshData();
+    const interval = setInterval(refreshData, 8000);
+    return () => clearInterval(interval);
   }, [currentUser]);
+
+  useEffect(() => {
+    if (trackingModalReq) return;
+    const acceptedReq = requests.find(
+      (r) =>
+        r.status === 'Donor Accepted' ||
+        r.status === 'In Progress' ||
+        Boolean(r.accepted_donors_count && r.accepted_donors_count > 0)
+    );
+    if (!acceptedReq || typeof window === 'undefined') return;
+    const seenKey = `lifelink_track_popup_seen_${acceptedReq.id}_${acceptedReq.accepted_donors_count || 1}`;
+    if (!sessionStorage.getItem(seenKey)) {
+      const { accepted, donor } = getAcceptedDonorInfo(acceptedReq.id);
+      sessionStorage.setItem(seenKey, '1');
+      setTrackingModalReq({
+        request: acceptedReq,
+        donor,
+        eta: accepted?.eta || '20-30 mins',
+      });
+    }
+  }, [requests, trackingModalReq]);
 
   const activeRequests = requests.filter((r) => r.status !== 'Fulfilled' && r.status !== 'Cancelled');
   const fulfilledRequests = requests.filter((r) => r.status === 'Fulfilled');
@@ -273,6 +311,25 @@ export default function RecipientDashboard() {
                       </button>
                     )}
 
+                    {(req.status === 'Donor Accepted' ||
+                      req.status === 'In Progress' ||
+                      Boolean(req.accepted_donors_count && req.accepted_donors_count > 0)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { accepted, donor } = getAcceptedDonorInfo(req.id);
+                          setTrackingModalReq({
+                            request: req,
+                            donor,
+                            eta: accepted?.eta || '20-30 mins',
+                          });
+                        }}
+                        className="px-3.5 py-2 rounded-xl bg-[#BB2B29] hover:bg-[#9E2220] text-white font-bold text-xs shadow transition flex items-center space-x-1"
+                      >
+                        <span>Track the donor</span>
+                      </button>
+                    )}
+
                     <Link
                       href={`/recipient/requests/${req.id}`}
                       className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold text-xs transition flex items-center space-x-1"
@@ -395,6 +452,25 @@ export default function RecipientDashboard() {
             </div>
           </div>
         </div>
+      )}
+      {trackingModalReq && (
+        <TrackDonorPopupModal
+          isOpen={Boolean(trackingModalReq)}
+          onClose={() => setTrackingModalReq(null)}
+          requestId={trackingModalReq.request.id}
+          patientName={trackingModalReq.request.patient_name}
+          hospitalName={trackingModalReq.request.hospital}
+          hospitalCity={trackingModalReq.request.city}
+          donorName={trackingModalReq.donor?.name || 'Amina Al-Mansoor'}
+          donorBloodGroup={
+            trackingModalReq.donor?.blood_group || trackingModalReq.request.blood_group
+          }
+          donorPhone={trackingModalReq.donor?.phone || '+91 98765 43210'}
+          donorEmail={trackingModalReq.donor?.email}
+          donorCity={trackingModalReq.donor?.city}
+          donorArea={trackingModalReq.donor?.area}
+          eta={trackingModalReq.eta}
+        />
       )}
     </div>
   );

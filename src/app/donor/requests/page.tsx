@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { db } from '@/lib/db';
 import { BloodRequest, UrgencyLevel, Donor } from '@/lib/types';
 import { BloodGroupBadge } from '@/components/blood/BloodGroupBadge';
+import { RequestFormAttachment } from '@/components/blood/RequestFormAttachment';
 import {
   Droplet,
   Heart,
@@ -188,6 +189,12 @@ export default function DonorIncomingRequestsPage() {
                       "{req.notes}"
                     </p>
                   )}
+
+                  <RequestFormAttachment
+                    fileName={req.prescription_file_name}
+                    fileUrl={req.prescription_file_url}
+                    patientName={req.patient_name}
+                  />
                 </div>
 
                 {/* Accept / Decline CTA Buttons */}
