@@ -17,7 +17,7 @@ export default function SignUpPage() {
           Verify Your Donor Account
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Step 2 of 2 — Complete Email or Google Sign-Up below
+          Step 2 of 2 — Complete Email &amp; Password Sign-Up below
         </p>
       </div>
       <Suspense fallback={<div className="text-xs text-slate-400">Loading sign up...</div>}>

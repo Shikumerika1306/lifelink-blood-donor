@@ -24,7 +24,6 @@ export function SupabaseAuthCard({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [oauthLoading, setOauthLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
@@ -110,7 +109,7 @@ export function SupabaseAuthCard({
           router.refresh();
         } else {
           setInfoMessage(
-            'Check your email inbox to verify your account, then return here to sign in.'
+            'Account created! Please sign in with your email and password.'
           );
           setLoading(false);
         }
@@ -118,27 +117,6 @@ export function SupabaseAuthCard({
     } catch (err: any) {
       setError(err?.message || 'Authentication failed. Please try again.');
       setLoading(false);
-    }
-  };
-
-  const handleGoogleAuth = async () => {
-    setError(null);
-    setOauthLoading(true);
-    try {
-      const supabase = createClient();
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextUrl)}`,
-        },
-      });
-      if (oauthError) {
-        setError(oauthError.message);
-        setOauthLoading(false);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Could not start Google sign-in.');
-      setOauthLoading(false);
     }
   };
 
@@ -209,27 +187,6 @@ export function SupabaseAuthCard({
           )}
         </button>
       </form>
-
-      <div className="relative flex items-center py-1">
-        <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-        <span className="shrink mx-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-          or
-        </span>
-        <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-      </div>
-
-      <button
-        type="button"
-        onClick={handleGoogleAuth}
-        disabled={oauthLoading}
-        className="w-full py-2.5 rounded-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700/70 text-slate-800 dark:text-slate-100 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition"
-      >
-        {oauthLoading ? (
-          <Loader2 className="w-4 h-4 animate-spin" />
-        ) : (
-          <span>Continue with Google</span>
-        )}
-      </button>
 
       <p className="text-center text-xs text-slate-500 dark:text-slate-400">
         {mode === 'sign-in' ? (

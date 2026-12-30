@@ -850,7 +850,7 @@ function AuthContent() {
               Sign In as Blood Donor
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Continue securely with Email or Google Sign-In powered by Supabase.
+              Continue securely with Email &amp; Password powered by Supabase.
             </p>
             <button
               type="button"
